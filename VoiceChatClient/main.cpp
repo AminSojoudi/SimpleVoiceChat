@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <deque>
 #include <format>
+#include <map>
+#include <vector>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -34,6 +36,25 @@ static void ReadInput() {
 
 static std::string Describe(const Peer& peer) {
     return std::format("{} {} (channel {}{})", peer.id, peer.name, peer.channel, peer.muted ? ", muted" : "");
+}
+
+static std::string DescribePeers(const VoiceChatSession& session) {
+    std::string output = std::format("----------[Total Online: {}]----------\n", session.Peers().size());
+    std::map<int64_t, std::vector<const Peer*>> channelsToPeers;
+    for (const Peer& peer : session.Peers()) {
+        channelsToPeers[peer.channel].push_back(&peer);
+    }
+    for (const auto& [channel, peers] : channelsToPeers) {
+        if (session.Options().channel == channel) {
+            output += std::format("\x1b[1m*** channel {} ***\x1b[0m\n", channel);
+        } else {
+            output += std::format("--- channel {} ---\n", channel);
+        }
+        for (const Peer* peer : peers) {
+            output += std::format("{}{}\n", peer->name, peer->muted ? " 🔇 mute" : peer->talking ? " 🔊" : "");
+        }
+    }
+    return output;
 }
 
 int main(int argc, const char *argv[]) {
@@ -85,6 +106,10 @@ int main(int argc, const char *argv[]) {
             else if (line == "l") options.loopback = !options.loopback;
             else if (sscanf(line.c_str(), "c %lld", &channel) == 1) options.channel = channel;
             else if (line == "q") quit = true;
+            else if (line == "p") {
+                Print("{}", DescribePeers(*session));
+                fflush(stdout);
+            }
         }
         // Skip the resend when only q or unknown lines came in.
         const VoiceChatOptions& old = session->Options();

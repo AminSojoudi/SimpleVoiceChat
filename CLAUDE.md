@@ -9,7 +9,7 @@ Read `docs/technical-design.md` for how the parts fit together, and `docs/roadma
 
 - `VoiceChatServer/` — server executable. Single-threaded poll loop.
 - `VoiceChatCore/` — client library (`VoiceChatSession.h`). Owns connection, handshake, client list, audio capture, mixing, and talking. Never prints; reports through one event callback. The caller's thread runs `Update`; the RtAudio callback thread captures and plays audio. One session per process.
-- `VoiceChatClient/` — thin CLI over Core. Prints events and reads `m`/`l`/`c <n>`/`q` from stdin.
+- `VoiceChatClient/` — thin CLI over Core. Prints events and reads `m`/`l`/`c <n>`/`p`/`q` from stdin.
 - `Common/Messages/` — wire messages, `MessageType` enum, `PROTOCOL_VERSION`.
 - `Common/Serialization/` — bit stream and `Serialize(Stream&)` helpers. Header-only. `VoiceChatServer` and `VoiceChatCore` list these headers in their `CMakeLists.txt`.
 - `Common/Print.h` — `Print("{}", x)` for the server and CLI. Stands in for C++23 `std::print`.

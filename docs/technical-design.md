@@ -57,7 +57,7 @@ Events go to all configured clients on every channel. Each entry carries its cha
 ## Client
 
 - `VoiceChatCore/` is a static library that does all client work: connection, handshake, client list, audio, talking detection. Public header `VoiceChatSession.h`. It never prints; everything goes out as events.
-- `VoiceChatClient/` is a thin CLI over Core (`main.cpp`, `Config.{h,cpp}`). It prints events, reads commands from stdin (`m` mute, `l` loopback, `c <n>` channel, `q` quit), and exits on `q`, Ctrl-C, or a dropped connection (exit code 1).
+- `VoiceChatClient/` is a thin CLI over Core (`main.cpp`, `Config.{h,cpp}`). It prints events, reads commands from stdin (`m` mute, `l` loopback, `c <n>` channel, `p` list people, `q` quit), and exits on `q`, Ctrl-C, or a dropped connection (exit code 1).
 - `VoiceChatSession` is instance-based, but only one can exist per process: GNS callbacks carry no user pointer, so they find the session through a file-static pointer.
 - Threads:
   - **Caller** (calls `Update` every `syncIntervalMs`): runs GNS callbacks, receives and decodes messages, drops late or duplicate audio by `sequence`, pushes samples into per-sender rings, keeps the client list and talking state, sends config, fires every event.

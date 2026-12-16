@@ -18,7 +18,7 @@ bool ConfigParser::TryParseLogLevel(const std::string &value, LogLevel &out) {
 }
 
 std::optional<int> ConfigParser::Parse(int argc, const char *argv[], VoiceChatConfig &out) {
-    cxxopts::Options options("VoiceChatClient", "Simple UDP voice chat client. Commands on stdin: m = mute, l = loopback, c <n> = channel, q = quit");
+    cxxopts::Options options("VoiceChatClient", "Simple UDP voice chat client. Commands on stdin: m = mute, l = loopback, c <n> = channel, p = list people, q = quit");
     options.add_options()
         ("a,address", "Server address", cxxopts::value<std::string>()->default_value("127.0.0.1"))
         ("p,port", "Server UDP port", cxxopts::value<uint16_t>()->default_value("27020"))
