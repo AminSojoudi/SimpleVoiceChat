@@ -84,3 +84,6 @@ VoiceChatServer/enc_temp_folder/
 
 # Root CMake build (CMakePresets.json)
 /out/
+
+# Personal practice notes
+/PRACTICE.md
