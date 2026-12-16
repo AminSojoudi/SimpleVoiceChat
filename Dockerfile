@@ -1,5 +1,5 @@
 # Build stage
-FROM ubuntu:22.04 AS build
+FROM ubuntu:24.04 AS build
 
 WORKDIR /app
 
@@ -30,7 +30,7 @@ RUN cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DVOICECHAT_BUILD_CLIENT=OFF 
 RUN cmake --build build
 
 # Runtime stage
-FROM ubuntu:22.04 AS runtime
+FROM ubuntu:24.04 AS runtime
 
 WORKDIR /app
 

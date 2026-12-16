@@ -70,9 +70,9 @@ Events go to all configured clients on every channel. Each entry carries its cha
 
 ## Build and deploy
 
-- One root CMake project adds `VoiceChatServer/`, `VoiceChatCore/`, and `VoiceChatClient/`. C++17. The `Common/` headers are listed in the server and Core. Core and the CLI build only with `VOICECHAT_BUILD_CLIENT`.
+- One root CMake project adds `VoiceChatServer/`, `VoiceChatCore/`, and `VoiceChatClient/`. C++20. The `Common/` headers are listed in the server and Core. Core and the CLI build only with `VOICECHAT_BUILD_CLIENT`.
 - One vcpkg manifest at the root. Shared libraries sit at the top level; program-only libraries sit under the `server` or `client` feature. `VOICECHAT_BUILD_SERVER` / `VOICECHAT_BUILD_CLIENT` pick which programs (and features) build.
-- `Dockerfile` builds only the server (`VOICECHAT_BUILD_CLIENT=OFF`) on Ubuntu 22.04 and ships a slim runtime image.
+- `Dockerfile` builds only the server (`VOICECHAT_BUILD_CLIENT=OFF`) on Ubuntu 24.04 and ships a slim runtime image.
 - CI builds both programs from the root, on Windows and Ubuntu, then runs `SampleRingTest` (assert-based, the only automated test).
 
 ## Known limits

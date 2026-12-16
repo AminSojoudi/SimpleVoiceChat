@@ -98,7 +98,7 @@ private:
     static void FillClientEntry(ClientEntry& out, const ClientInfo& info);
     // Logs, closes the connection with the reason string, and drops the client
     // entry. Callers must drop their iterators after calling this.
-    static void RejectClient(HSteamNetConnection conn, const char* reason);
+    static void RejectClient(HSteamNetConnection conn, const std::string& reason);
 
 public:
     static Server* Instance;

@@ -12,7 +12,7 @@ if(VOICECHAT_BUILD_CLIENT)
 endif()
 
 project(SimpleVoiceChat)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 
 # Both programs use GNS. Its targets are global, so it can only be found once.
 find_package(GameNetworkingSockets CONFIG REQUIRED)

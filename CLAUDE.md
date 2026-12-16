@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-C++17 voice chat over UDP. One server relays 16-bit PCM between clients on the same channel.
+C++20 voice chat over UDP. One server relays 16-bit PCM between clients on the same channel.
 Networking: Valve GameNetworkingSockets (GNS). Audio: RtAudio. CLI flags: cxxopts. Deps come from vcpkg manifests.
 
 Read `docs/technical-design.md` for how the parts fit together, and `docs/roadmap/README.md` for the phase plan and decisions already made.
@@ -12,6 +12,7 @@ Read `docs/technical-design.md` for how the parts fit together, and `docs/roadma
 - `VoiceChatClient/` — thin CLI over Core. Prints events and reads `m`/`l`/`c <n>`/`q` from stdin.
 - `Common/Messages/` — wire messages, `MessageType` enum, `PROTOCOL_VERSION`.
 - `Common/Serialization/` — bit stream and `Serialize(Stream&)` helpers. Header-only. `VoiceChatServer` and `VoiceChatCore` list these headers in their `CMakeLists.txt`.
+- `Common/Print.h` — `Print("{}", x)` for the server and CLI. Stands in for C++23 `std::print`.
 - `docs/roadmap/` — phase docs. One phase per session; update the status table and "Notes for later phases" when a phase ends.
 
 Everything builds from the root `CMakeLists.txt` (IDE, CI, Docker). The folders don't build on their own.
@@ -47,5 +48,5 @@ Smoke test by hand: start the server, connect two clients on localhost, watch bo
 - The first wire byte is the `uint8_t` type. Ranges: requests 1–63, events 64–127, data 128+. Values 2 and 3 stay unused.
 - The server's audio relay does not decode. It reads `count` from wire bytes 9–12 and overwrites `senderId` at bytes 1–4 in place. If the audio layout moves, update the `AUDIO` case in `VoiceChatServer/Server.cpp` too.
 - New headers in `Common/` must be added to `VoiceChatServer/CMakeLists.txt` and `VoiceChatCore/CMakeLists.txt`.
-- Core never prints (no `printf`, `cout`, `cerr`). Other threads queue logs; `Update` fires them as LOG events.
+- Core never prints (no `Print`, `printf`, `cout`, `cerr`). Other threads queue logs; `Update` fires them as LOG events.
 - Little-endian hosts only (compile-time `#error`).

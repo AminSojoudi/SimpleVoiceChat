@@ -3,12 +3,14 @@
 #include <csignal>
 #include <cstdio>
 #include <deque>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include "Config.h"
+#include "../Common/Print.h"
 #include "../Common/Serialization/AudioStats.h"
 
 // Set by Ctrl+C so the main loop can exit and clean up.
@@ -31,8 +33,7 @@ static void ReadInput() {
 }
 
 static std::string Describe(const Peer& peer) {
-    return std::to_string(peer.id) + " " + peer.name + " (channel " + std::to_string(peer.channel) +
-           (peer.muted ? ", muted)" : ")");
+    return std::format("{} {} (channel {}{})", peer.id, peer.name, peer.channel, peer.muted ? ", muted" : "");
 }
 
 int main(int argc, const char *argv[]) {
@@ -45,21 +46,21 @@ int main(int argc, const char *argv[]) {
     std::unique_ptr<VoiceChatSession> session;  // a pointer, so the callback below can use it
     session = std::make_unique<VoiceChatSession>([&](const Event& event) {
         switch (event.type) {
-        case EventType::CONNECTED: printf("connected as %u\n", session->SelfId()); break;
-        case EventType::DISCONNECTED: printf("disconnected: %s\n", event.text.c_str()); dropped = true; break;
+        case EventType::CONNECTED: Print("connected as {}\n", session->SelfId()); break;
+        case EventType::DISCONNECTED: Print("disconnected: {}\n", event.text); dropped = true; break;
         case EventType::PEER_LIST: {
             std::string list;
             for (const Peer& peer : session->Peers()) list += " " + Describe(peer);
-            printf("peers:%s\n", list.c_str());
+            Print("peers:{}\n", list);
             break;
         }
-        case EventType::PEER_JOINED: printf("joined %s\n", Describe(event.peer).c_str()); break;
-        case EventType::PEER_LEFT: printf("left %s\n", Describe(event.peer).c_str()); break;
-        case EventType::PEER_CHANGED: printf("changed %s\n", Describe(event.peer).c_str()); break;
+        case EventType::PEER_JOINED: Print("joined {}\n", Describe(event.peer)); break;
+        case EventType::PEER_LEFT: Print("left {}\n", Describe(event.peer)); break;
+        case EventType::PEER_CHANGED: Print("changed {}\n", Describe(event.peer)); break;
         case EventType::TALKING_CHANGED:
-            printf("%s %s talking\n", Describe(event.peer).c_str(), event.peer.talking ? "started" : "stopped");
+            Print("{} {} talking\n", Describe(event.peer), event.peer.talking ? "started" : "stopped");
             break;
-        case EventType::LOG: printf("%s\n", event.text.c_str()); break;
+        case EventType::LOG: Print("{}\n", event.text); break;
         }
         fflush(stdout);  // stdout may be a pipe or a file
     });

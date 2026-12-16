@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 
 #include <rtaudio/RtAudio.h>
 #include "../Common/Messages/AudioMessage.h"
@@ -42,15 +42,6 @@ constexpr size_t PlaybackSlackMinFractionOfSecond = 10;
 
 // GNS callbacks carry no user pointer, so they find the session here.
 static VoiceChatSession* g_session = nullptr;
-
-static std::string Format(const char* format, ...) {
-    char text[512];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(text, sizeof(text), format, args);
-    va_end(args);
-    return text;
-}
 
 // Encodes a message and sends it. SendToConnection picks lane and reliability.
 template<typename T>
@@ -165,14 +156,14 @@ bool VoiceChatSession::Connect(const VoiceChatConfig& newConfig) {
     config = newConfig;
     muted = config.options.muted;
     if (config.name.size() > MaxClientNameLength) {
-        Log(LogLevel::Error, Format("name is longer than %u characters", MaxClientNameLength));
+        Log(LogLevel::Error, std::format("name is longer than {} characters", MaxClientNameLength));
         return false;
     }
 
     if (!initialized) {
         SteamDatagramErrMsg error;
         if (!GameNetworkingSockets_Init(nullptr, error)) {
-            Log(LogLevel::Error, Format("GameNetworkingSockets_Init failed: %s", error));
+            Log(LogLevel::Error, std::format("GameNetworkingSockets_Init failed: {}", error));
             return false;
         }
         initialized = true;
@@ -185,7 +176,7 @@ bool VoiceChatSession::Connect(const VoiceChatConfig& newConfig) {
 
     SteamNetworkingIPAddr address;
     if (!address.ParseString(config.address.c_str())) {
-        Log(LogLevel::Error, Format("can't parse server address %s", config.address.c_str()));
+        Log(LogLevel::Error, std::format("can't parse server address {}", config.address));
         return false;
     }
     address.m_port = config.port;
@@ -207,7 +198,7 @@ bool VoiceChatSession::Connect(const VoiceChatConfig& newConfig) {
     connection = conn;
     state = SessionState::CONNECTING;
     deadline = Clock::now() + HandshakeTimeout;
-    Log(LogLevel::Info, Format("connecting to %s port %u", config.address.c_str(), (unsigned)config.port));
+    Log(LogLevel::Info, std::format("connecting to {} port {}", config.address, config.port));
     return true;
 }
 
@@ -244,16 +235,16 @@ void VoiceChatSession::Update() {
         UpdateTalking();
 
     if (droppedSamples) {
-        Log(LogLevel::Warning, Format("playback full, dropped %zu samples", droppedSamples));
+        Log(LogLevel::Warning, std::format("playback full, dropped {} samples", droppedSamples));
         droppedSamples = 0;
     }
     if (droppedPackets) {
-        Log(LogLevel::Warning, Format("more than %d senders, dropped %zu audio packets", MaxSenders, droppedPackets));
+        Log(LogLevel::Warning, std::format("more than {} senders, dropped {} audio packets", MaxSenders, droppedPackets));
         droppedPackets = 0;
     }
     uint32_t overflows = audioOverflows;
     if (overflows != reportedOverflows) {
-        Log(LogLevel::Warning, Format("audio device overflowed or ran dry %u times", overflows - reportedOverflows));
+        Log(LogLevel::Warning, std::format("audio device overflowed or ran dry {} times", overflows - reportedOverflows));
         reportedOverflows = overflows;
     }
     DrainLogs();
@@ -353,16 +344,16 @@ void VoiceChatSession::HandleMessage(const uint8_t* bytes, uint32_t size) {
         default:
             return;
     }
-    if (!ok) Log(LogLevel::Warning, Format("dropping malformed message of type %u, %u bytes", bytes[0], size));
+    if (!ok) Log(LogLevel::Warning, std::format("dropping malformed message of type {}, {} bytes", bytes[0], size));
 }
 
 void VoiceChatSession::HandleServerInfo(const ServerInfo& info) {
     if (state != SessionState::CONNECTING) return;
     if (info.protocolVersion != PROTOCOL_VERSION)
-        return Drop(Format("server protocol %u does not match client protocol %u", info.protocolVersion, PROTOCOL_VERSION));
+        return Drop(std::format("server protocol {} does not match client protocol {}", info.protocolVersion, PROTOCOL_VERSION));
     // Don't trust the rate blindly; buffer sizes come from it.
     if (info.sampleRate < MinSampleRate || info.sampleRate > MaxSampleRate)
-        return Drop(Format("server sample rate %u Hz is outside %u to %u Hz", info.sampleRate, MinSampleRate, MaxSampleRate));
+        return Drop(std::format("server sample rate {} Hz is outside {} to {} Hz", info.sampleRate, MinSampleRate, MaxSampleRate));
 
     selfId = info.clientId;
     SendConfig();
@@ -429,7 +420,7 @@ bool VoiceChatSession::StartAudio(unsigned int sampleRate) {
     // 64 bits so a large sync interval can't wrap around.
     uint64_t frames = (uint64_t)sampleRate * config.syncIntervalMs / 1000;
     if (frames < 1) {
-        Log(LogLevel::Error, Format("sync interval of %u ms is too short for %u Hz", config.syncIntervalMs, sampleRate));
+        Log(LogLevel::Error, std::format("sync interval of {} ms is too short for {} Hz", config.syncIntervalMs, sampleRate));
         return false;
     }
     unsigned int bufferFrames = (unsigned int)frames;

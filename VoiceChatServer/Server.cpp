@@ -2,6 +2,7 @@
 // Created by Amin on 10/15/23.
 //
 #include "Server.h"
+#include "../Common/Print.h"
 
 Server* Server::Instance = nullptr;
 SteamNetworkingMicroseconds Server::g_logTimeZero;
@@ -42,12 +43,12 @@ void Server::FillClientEntry(ClientEntry& out, const ClientInfo& info) {
     snprintf(out.name, sizeof(out.name), "%s", info.name.c_str());
 }
 
-void Server::RejectClient(HSteamNetConnection conn, const char* reason) {
-    printf("\r rejecting client: %s\n", reason);
+void Server::RejectClient(HSteamNetConnection conn, const std::string& reason) {
+    Print("\r rejecting client: {}\n", reason);
     // The reason string rides in the close packet; the client prints it.
     // A locally initiated close never re-enters the disconnect callback,
     // so we erase the entry here.
-    steamNetworking->CloseConnection(conn, k_ESteamNetConnectionEnd_App_Generic, reason, false);
+    steamNetworking->CloseConnection(conn, k_ESteamNetConnectionEnd_App_Generic, reason.c_str(), false);
     clients.erase(conn);
 }
 
@@ -61,17 +62,18 @@ bool Server::StartServer(uint16 port, const std::string& bindAddress, ESteamNetw
 
     steamNetworking = SteamNetworkingSockets();
 
-    connectionPollGroup = steamNetworking->CreatePollGroup();
-
     if (steamNetworking == nullptr){
-        printf("steam networking is null");
+        Print("steam networking is null\n");
+        return false;
     }
+
+    connectionPollGroup = steamNetworking->CreatePollGroup();
 
     SteamNetworkingIPAddr addr;
     if (bindAddress.empty()) {
         addr.Clear();
     } else if (!addr.ParseString(bindAddress.c_str())) {
-        printf("Failed to parse bind address %s\n", bindAddress.c_str());
+        Print("Failed to parse bind address {}\n", bindAddress);
         return false;
     }
     addr.m_port = port;
@@ -81,25 +83,27 @@ bool Server::StartServer(uint16 port, const std::string& bindAddress, ESteamNetw
     socket = steamNetworking->CreateListenSocketIP(addr, 1, &options);
 
     if ( socket == k_HSteamListenSocket_Invalid ) {
-        printf("Failed to listen on port %d", port);
+        Print("Failed to listen on port {}\n", port);
         return false;
     }
-    printf( "Server listening on port %d, sample rate %u Hz\n", port, sampleRate );
+    Print( "Server listening on port {}, sample rate {} Hz\n", port, sampleRate );
 
 
     return true;
 }
 
 Server::~Server() {
-    steamNetworking->DestroyPollGroup( connectionPollGroup );
+    // Null when startup failed before GNS was ready.
+    if (steamNetworking)
+        steamNetworking->DestroyPollGroup( connectionPollGroup );
     steamNetworking = nullptr;
-    printf("server cleaned \n");
+    Print("server cleaned \n");
 }
 
 void Server::DebugOutput( ESteamNetworkingSocketsDebugOutputType eType, const char *pszMsg )
 {
     SteamNetworkingMicroseconds time = SteamNetworkingUtils()->GetLocalTimestamp() - g_logTimeZero;
-    printf( "%10.6f %s\n", time*1e-6, pszMsg );
+    Print( "{:10.6f} {}\n", time*1e-6, pszMsg );
     fflush(stdout);
     if ( eType == k_ESteamNetworkingSocketsDebugOutputType_Bug )
     {
@@ -113,7 +117,7 @@ void Server::InitSteamDatagramConnectionSockets(ESteamNetworkingSocketsDebugOutp
 #ifdef STEAMNETWORKINGSOCKETS_OPENSOURCE
     SteamDatagramErrMsg errMsg;
     if ( !GameNetworkingSockets_Init( nullptr, errMsg ) )
-        printf( "GameNetworkingSockets_Init failed.  %s", errMsg );
+        Print( "GameNetworkingSockets_Init failed.  {}", errMsg );
 #else
     SteamDatagram_SetAppID( 570 ); // Just set something, doesn't matter what
 		SteamDatagram_SetUniverse( false, k_EUniverseDev );
@@ -137,8 +141,6 @@ void Server::InitSteamDatagramConnectionSockets(ESteamNetworkingSocketsDebugOutp
 }
 
 void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *pInfo) {
-    char temp[1024];
-
     // What's the state of the connection?
     switch ( pInfo->m_info.m_eState )
     {
@@ -163,20 +165,18 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
                 if ( pInfo->m_info.m_eState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally )
                 {
                     pszDebugLogAction = "problem detected locally";
-                    sprintf( temp, "Alas, hath fallen into shadow.");
                 }
                 else
                 {
                     // Note that here we could check the reason code to see if
                     // it was a "usual" connection or an "unusual" one.
                     pszDebugLogAction = "closed by peer";
-                    //sprintf( temp, "%s hath departed", itClient->second.m_sNick.c_str() );
                 }
 
                 // Spew something to our own log.  Note that because we put their nick
                 // as the connection description, it will show up, along with their
                 // transport-specific data (e.g. their IP address)
-                printf( "Connection %s %s, reason %d: %s\n",
+                Print( "Connection {} {}, reason {}: {}\n",
                         pInfo->m_info.m_szConnectionDescription,
                         pszDebugLogAction,
                         pInfo->m_info.m_eEndReason,
@@ -200,7 +200,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
                 uint32 size = EncodeMessage(left, buf, sizeof(buf));
                 if ( size > 0 )
                 {
-                    printf( "\r client left: id %u (%s)\n", left.clientId, leaver->second.name.c_str() );
+                    Print( "\r client left: id {} ({})\n", left.clientId, leaver->second.name );
                     BroadcastToConfigured( buf, size, pInfo->m_hConn );
                 }
             }
@@ -224,7 +224,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             // This must be a new connection
 
 
-            printf( "Connection request from %s", pInfo->m_info.m_szConnectionDescription );
+            Print( "Connection request from {}", pInfo->m_info.m_szConnectionDescription );
 
             // A client is attempting to connect
             // Try to accept the connection.
@@ -234,7 +234,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
                 // disconnected, the connection may already be half closed.  Just
                 // destroy whatever we have on our side.
                 steamNetworking->CloseConnection( pInfo->m_hConn, 0, nullptr, false );
-                printf( "Can't accept connection.  (It was already closed?)" );
+                Print( "Can't accept connection.  (It was already closed?)" );
                 break;
             }
 
@@ -242,14 +242,14 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             if ( !steamNetworking->SetConnectionPollGroup( pInfo->m_hConn, connectionPollGroup ) )
             {
                 steamNetworking->CloseConnection( pInfo->m_hConn, 0, nullptr, false );
-                printf( "Failed to set poll group?" );
+                Print( "Failed to set poll group?" );
                 break;
             }
 
             if ( !ConfigureLanes( steamNetworking, pInfo->m_hConn ) )
             {
                 steamNetworking->CloseConnection( pInfo->m_hConn, 0, nullptr, false );
-                printf( "Failed to configure lanes\n" );
+                Print( "Failed to configure lanes\n" );
                 break;
             }
 
@@ -259,7 +259,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             pInfo->m_info.m_addrRemote.ToString( endpoint, sizeof(endpoint), true );
             clients[pInfo->m_hConn].endpoint = endpoint;
             clients[pInfo->m_hConn].clientId = nextClientId++;
-            printf( "\r assigned client id %u to %s\n", clients[pInfo->m_hConn].clientId, endpoint );
+            Print( "\r assigned client id {} to {}\n", clients[pInfo->m_hConn].clientId, endpoint );
 
             break;
         }
@@ -268,7 +268,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             // We will get a callback immediately after accepting the connection.
             // Since we are the server, we can ignore this, it's not news to us.
 
-            printf( "Client connected, %s", pInfo->m_info.m_szConnectionDescription );
+            Print( "Client connected, {}", pInfo->m_info.m_szConnectionDescription );
 
             break;
 
@@ -286,11 +286,11 @@ void Server::PollIncomingMessages() {
         if ( numMsgs == 0 )
             break;
         if ( numMsgs < 0 )
-            printf( "Error checking for messages" );
+            Print( "Error checking for messages" );
         assert( numMsgs == 1 && pIncomingMsg );
 
         if (pIncomingMsg->m_pData == NULL || pIncomingMsg->GetSize() == 0){
-            printf("received empty message!\n");
+            Print("received empty message!\n");
             pIncomingMsg->Release();
             continue;
         }
@@ -314,10 +314,8 @@ void Server::PollIncomingMessages() {
                     break;
                 }
                 if (config.protocolVersion != PROTOCOL_VERSION) {
-                    char reason[128];
-                    snprintf(reason, sizeof(reason), "server protocol %u, client protocol %u",
-                        PROTOCOL_VERSION, config.protocolVersion);
-                    RejectClient(pIncomingMsg->m_conn, reason);
+                    RejectClient(pIncomingMsg->m_conn, std::format("server protocol {}, client protocol {}",
+                        PROTOCOL_VERSION, config.protocolVersion));
                     break;
                 }
 
@@ -326,16 +324,14 @@ void Server::PollIncomingMessages() {
                 it->second.loopback = config.loopback != 0;
                 it->second.muted = config.muted != 0;
                 if (config.name[0] == '\0') {
-                    char fallback[32];
-                    snprintf(fallback, sizeof(fallback), "client-%u", it->second.clientId);
-                    it->second.name = fallback;
+                    it->second.name = std::format("client-{}", it->second.clientId);
                 } else {
                     it->second.name = config.name;
                 }
                 it->second.hasConfig = true;
-                printf("\r client config received from %s: id %u, name %s, channel %lld, loopback %d, muted %d\n",
-                    it->second.endpoint.c_str(), it->second.clientId, it->second.name.c_str(),
-                    (long long)config.channel, (int)config.loopback, (int)config.muted);
+                Print("\r client config received from {}: id {}, name {}, channel {}, loopback {}, muted {}\n",
+                    it->second.endpoint, it->second.clientId, it->second.name,
+                    config.channel, config.loopback, config.muted);
 
                 if (firstConfig) {
                     // Send the full client list to the new client.
@@ -345,7 +341,7 @@ void Server::PollIncomingMessages() {
                         if (!info.hasConfig)
                             continue;
                         if (list.clientCount >= ClientList::MaxClients) {
-                            printf("\r warning: more than %u configured clients, client list truncated\n",
+                            Print("\r warning: more than {} configured clients, client list truncated\n",
                                 ClientList::MaxClients);
                             break;
                         }
@@ -387,13 +383,13 @@ void Server::PollIncomingMessages() {
                 const uint32 size = pIncomingMsg->GetSize();
                 uint8_t* bytes = (uint8_t*)pIncomingMsg->m_pData;
                 if (size < 13) {
-                    printf("\r dropped audio message that is too short: %u bytes\n", size);
+                    Print("\r dropped audio message that is too short: {} bytes\n", size);
                     break;
                 }
                 uint32 count;
                 memcpy(&count, bytes + 9, 4);
                 if (count > AudioData::Capacity || 13 + 2 * count != size) {
-                    printf("\r dropped audio message claiming %u samples in %u bytes\n", count, size);
+                    Print("\r dropped audio message claiming {} samples in {} bytes\n", count, size);
                     break;
                 }
 
@@ -424,10 +420,8 @@ void Server::PollIncomingMessages() {
                     break;
                 }
                 if (request.protocolVersion != PROTOCOL_VERSION) {
-                    char reason[128];
-                    snprintf(reason, sizeof(reason), "server protocol %u, client protocol %u",
-                        PROTOCOL_VERSION, request.protocolVersion);
-                    RejectClient(pIncomingMsg->m_conn, reason);
+                    RejectClient(pIncomingMsg->m_conn, std::format("server protocol {}, client protocol {}",
+                        PROTOCOL_VERSION, request.protocolVersion));
                     break;
                 }
 
@@ -443,7 +437,7 @@ void Server::PollIncomingMessages() {
                 uint32 size = EncodeMessage(serverInfo, buf, sizeof(buf));
                 if (size > 0) {
                     SendMessage(pIncomingMsg->m_conn, buf, size);
-                    printf("\r server info requested, sent sample rate %u", sampleRate);
+                    Print("\r server info requested, sent sample rate {}", sampleRate);
                 }
                 break;
             }
@@ -453,12 +447,10 @@ void Server::PollIncomingMessages() {
                 if (it == clients.end() || !it->second.hasConfig) {
                     // Likely a pre-phase-1 client. Give it a clear reason
                     // instead of a 30 second hang.
-                    char reason[96];
-                    snprintf(reason, sizeof(reason), "unrecognized message type %u; server protocol %u",
-                        messageType, PROTOCOL_VERSION);
-                    RejectClient(pIncomingMsg->m_conn, reason);
+                    RejectClient(pIncomingMsg->m_conn, std::format("unrecognized message type {}; server protocol {}",
+                        messageType, PROTOCOL_VERSION));
                 } else {
-                    printf("\r ignoring unrecognized message type %u from a configured client\n", messageType);
+                    Print("\r ignoring unrecognized message type {} from a configured client\n", messageType);
                 }
                 break;
             }
