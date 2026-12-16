@@ -12,7 +12,26 @@ A new `VoiceChatTUI/` executable: a full-screen terminal voice chat client built
 ## Features
 
 - **Connect screen / CLI args**: reuse the existing cxxopts pattern (`VoiceChatClient/Config.cpp`) — address, port, channel, name, plus whatever phase 1/2 added.
-- **Client list panel**: everyone in my channel (name, muted state), plus total online count on the server.
+- **Client list panel** (decided 2026-12-16): everyone on the server, grouped by channel, plus the total online count. Built from `session.Peers()`. The CLI's `DescribePeers` is not reused. Layout:
+
+  ```
+  4 online
+
+  ● Channel 0 (you are here)
+      Amy (you)   🔇
+      Dan         🔊
+
+    Channel -3
+      Cat
+
+    Channel 5
+      Bob
+  ```
+
+  - My channel comes first, the others follow in number order.
+  - Names are indented under their channel and sorted, so they don't jump around.
+  - Mark which person is me (`SelfId()`).
+  - One status icon per person, in its own column: muted, talking, or nothing. Check that the icons show correctly in Windows Terminal and the old console; fall back to text if not.
 - **Talking indicators**: per-person indicator that lights while they talk (Core provides talking started/stopped events with ~200ms hold). Show who is talking right now.
 - **My mic status**: an animated element while I'm talking (level meter or pulsing indicator — Core exposes local mic energy), plus a clear muted/unmuted state.
 - **Mute toggle**: single keypress (e.g. `m`). Muted state visible to others (phase 1 carries it in config/client list).

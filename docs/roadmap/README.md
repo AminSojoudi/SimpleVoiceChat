@@ -25,6 +25,10 @@ These don't depend on any phase. Found 2026-11-12.
 - [x] **CI builds the server.** Done 2026-11-12: both workflows build the root project, which includes the server.
 - [x] **Wrong invalid-handle constant.** Done 2026-11-13 (phase 2, chunk 1): `StartServer` compared the listen socket to `k_HSteamNetPollGroup_Invalid` as a second check. Corrected, it duplicated the `k_HSteamListenSocket_Invalid` check above it, so it was deleted.
 
+## Small fixes (do before phase 3)
+
+- [ ] **Rename `VoiceChatCore` to `VoiceChatClientCore`.** Decided 2026-12-15: the old name sounds like the server uses it too, but only clients do. Do it after PR #4 merges, in its own commit. Change the folder (`git mv`), the CMake target, include paths, CI workflows, `CLAUDE.md`, and the docs for current and future work. Keep class names like `VoiceChatSession`. Leave the finished phase docs as they are.
+
 ## Decisions already made (apply to all phases)
 
 - **Monorepo.** All clients, the server, and shared code stay in this repository. Protocol changes land atomically with the server and client changes that use them.
