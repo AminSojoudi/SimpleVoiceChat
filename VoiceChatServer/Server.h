@@ -77,8 +77,9 @@ struct ClientInfo
 class Server {
 private:
     HSteamListenSocket socket;
-    uint16 sentBytesCount;
-    uint16 receivedBytesCount;
+    // Payload bytes since the server started.
+    uint64 sentBytesCount = 0;
+    uint64 receivedBytesCount = 0;
     uint32 sampleRate;
     static ISteamNetworkingSockets* steamNetworking;
     static SteamNetworkingMicroseconds g_logTimeZero;
@@ -104,9 +105,8 @@ public:
     bool  StartServer(uint16 port, const std::string& bindAddress, ESteamNetworkingSocketsDebugOutputType logLevel, uint32 audioSampleRate);
     void PollIncomingMessages();
     void PollConnectionStateChanges();
-    uint16 GetSentBytes();
-    uint16 GetRecievedBytes();
-    bool ResetCounters();
+    uint64 GetSentBytes() const { return sentBytesCount; }
+    uint64 GetReceivedBytes() const { return receivedBytesCount; }
     ~Server();
 };
 

@@ -1,6 +1,6 @@
 # Phase 1.5: Root build, Docker, and CI
 
-Status: in progress (started 2026-11-12). Code is done and Docker is verified; GitHub CI is still open. Finish this before phase 2.
+Status: done (2026-11-14). Docker and GitHub CI are verified. Two optional checks are open, see "Still to do".
 
 ## Goal
 
@@ -24,6 +24,8 @@ One CMake project at the root that builds both programs, so an IDE opens them to
 - Windows server-only configure (`-DVOICECHAT_BUILD_CLIENT=OFF`) builds the server and does not install rtaudio.
 - Rider opens `out/build/vs/SimpleVoiceChat.slnx` and runs both programs.
 - Docker: `docker build -t voice-chat-server .` succeeds and `docker run --rm voice-chat-server ./VoiceChatServer --help` runs. Image is 90 MB. Static linking works; the runtime stage needs no extra libraries.
+- GitHub CI: the Windows and Ubuntu workflows both pass on commit `f1f28f2` (2026-11-14).
+- CLion opens the root `CMakeLists.txt` directly and builds and runs both programs with MSVC 14.52 (2026-12-14).
 
 ## Dependency versions pinned (2026-11-12)
 
@@ -38,10 +40,8 @@ VS 2022 was removed from the dev machine and VS Community 2026 (version 18, MSVC
 
 ## Still to do
 
-1. **CI passes on GitHub.** Push the branch and check both workflows. Ubuntu builds the client too, which needs rtaudio's Linux audio deps through vcpkg. Watch for missing system packages (e.g. autoconf, libtool) on the runner.
-2. **Rider with VS 2026.** Check that Rider opens `SimpleVoiceChat.slnx` and builds with the VS 2026 toolset. Rider 2024.1 predates both `.slnx` and VS 2026, so it likely needs an update. Newer Rider versions can also open the root `CMakeLists.txt` directly, which would make the `vs` preset optional.
-3. **Xcode preset** is untested. Check `cmake --preset xcode` on a Mac when one is available.
-4. **Leftover local files** (not tracked by git): `VoiceChatServer/CMakeSettings.json` and `VoiceChatClient/CMakeSettings.json` are VS settings for the old per-folder builds. Delete them.
+1. **Rider with VS 2026.** Check that Rider opens `SimpleVoiceChat.slnx` and builds with the VS 2026 toolset. Rider 2024.1 predates both `.slnx` and VS 2026, so it likely needs an update. Newer Rider versions can also open the root `CMakeLists.txt` directly, which would make the `vs` preset optional.
+2. **Xcode preset** is untested. Check `cmake --preset xcode` on a Mac when one is available.
 
 All of this work was committed on `feature/terminal-client` on 2026-11-12 (including `.serena/` with its project config and memories).
 

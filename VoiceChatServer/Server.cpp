@@ -279,7 +279,6 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
 }
 
 void Server::PollIncomingMessages() {
-    ResetCounters();
     while ( 1)
     {
         ISteamNetworkingMessage *pIncomingMsg = nullptr;
@@ -474,21 +473,4 @@ void Server::PollIncomingMessages() {
 
 void Server::PollConnectionStateChanges() {
     steamNetworking->RunCallbacks();
-}
-
-uint16 Server::GetSentBytes()
-{
-    return sentBytesCount * 8 / 1024;
-}
-
-uint16 Server::GetRecievedBytes()
-{
-    return receivedBytesCount * 8 / 1024;
-}
-
-bool Server::ResetCounters()
-{
-    sentBytesCount = 0;
-    receivedBytesCount = 0;
-    return true;
 }

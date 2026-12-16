@@ -76,7 +76,7 @@ The current client code cannot be embedded in a TUI or game engine:
 
 ## What was done
 
-Done 2026-11-13 in three chunks, following [phase-2-implementation-plan.md](phase-2-implementation-plan.md). The CLI is now a ~100-line consumer of Core. Headless smoke test passed (handshake, client list, mute, loopback, channel change, clean close, server kill). Nobody has listened to the audio yet (mixing, two voices at once, no old-channel audio after a channel change); that check is still open.
+Done 2026-11-13 in three chunks, following [phase-2-implementation-plan.md](phase-2-implementation-plan.md). The CLI is now a ~100-line consumer of Core. Headless smoke test passed (handshake, client list, mute, loopback, channel change, clean close, server kill). Loopback was checked by ear on 2026-12-14 with one client. Still open, with two clients: two voices at once, mute, and no old-channel audio after a channel change.
 
 Deviations from the plan:
 - The old client set `RTAUDIO_HOG_DEVICE | RTAUDIO_SCHEDULE_REALTIME` but never passed the options to `openStream`. Core drops the flags instead of turning them on.

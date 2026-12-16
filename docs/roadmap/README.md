@@ -11,8 +11,8 @@ The work is split into phases. Each phase has its own doc in this folder with en
 | Phase | Doc | Status |
 |---|---|---|
 | 1. Protocol restructure + server presence | [phase-1-protocol-presence.md](phase-1-protocol-presence.md) | done (2026-08-04) |
-| 1.5. Root build, Docker, and CI | [phase-1.5-build-ci.md](phase-1.5-build-ci.md) | in progress (verification open) |
-| 2. Extract VoiceChatCore client library | [phase-2-core-library.md](phase-2-core-library.md) | done (2026-11-13), listening test open |
+| 1.5. Root build, Docker, and CI | [phase-1.5-build-ci.md](phase-1.5-build-ci.md) | done (2026-11-14), Xcode preset and Rider with VS 2026 untested |
+| 2. Extract VoiceChatCore client library | [phase-2-core-library.md](phase-2-core-library.md) | done (2026-11-13), two-client listening test open |
 | 3. Terminal UI client | [phase-3-terminal-client.md](phase-3-terminal-client.md) | not started |
 | 4. C API + Unity plugin (future) | [phase-4-c-api-unity.md](phase-4-c-api-unity.md) | not started |
 
