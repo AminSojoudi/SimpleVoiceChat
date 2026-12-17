@@ -3,9 +3,6 @@
 #include <csignal>
 #include <cstdio>
 #include <deque>
-#include <format>
-#include <map>
-#include <vector>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -14,6 +11,7 @@
 #include "Config.h"
 #include "../Common/Print.h"
 #include "../Common/Serialization/AudioStats.h"
+#include "TerminalHelpers.h"
 
 // Set by Ctrl+C so the main loop can exit and clean up.
 static std::atomic<bool> g_quit{false};
@@ -34,29 +32,6 @@ static void ReadInput() {
     }
 }
 
-static std::string Describe(const Peer& peer) {
-    return std::format("{} {} (channel {}{})", peer.id, peer.name, peer.channel, peer.muted ? ", muted" : "");
-}
-
-static std::string DescribePeers(const VoiceChatSession& session) {
-    std::string output = std::format("----------[Total Online: {}]----------\n", session.Peers().size());
-    std::map<int64_t, std::vector<const Peer*>> channelsToPeers;
-    for (const Peer& peer : session.Peers()) {
-        channelsToPeers[peer.channel].push_back(&peer);
-    }
-    for (const auto& [channel, peers] : channelsToPeers) {
-        if (session.Options().channel == channel) {
-            output += std::format("\x1b[1m*** channel {} ***\x1b[0m\n", channel);
-        } else {
-            output += std::format("--- channel {} ---\n", channel);
-        }
-        for (const Peer* peer : peers) {
-            output += std::format("{}{}\n", peer->name, peer->muted ? " 🔇 mute" : peer->talking ? " 🔊" : "");
-        }
-    }
-    return output;
-}
-
 int main(int argc, const char *argv[]) {
     VoiceChatConfig config;
     if (auto exitCode = ConfigParser::Parse(argc, argv, config)) {
@@ -71,15 +46,15 @@ int main(int argc, const char *argv[]) {
         case EventType::DISCONNECTED: Print("disconnected: {}\n", event.text); dropped = true; break;
         case EventType::PEER_LIST: {
             std::string list;
-            for (const Peer& peer : session->Peers()) list += " " + Describe(peer);
+            for (const Peer& peer : session->Peers()) list += " " + TerminalHelpers::DescribePeer(peer);
             Print("peers:{}\n", list);
             break;
         }
-        case EventType::PEER_JOINED: Print("joined {}\n", Describe(event.peer)); break;
-        case EventType::PEER_LEFT: Print("left {}\n", Describe(event.peer)); break;
-        case EventType::PEER_CHANGED: Print("changed {}\n", Describe(event.peer)); break;
+        case EventType::PEER_JOINED: Print("joined {}\n", TerminalHelpers::DescribePeer(event.peer)); break;
+        case EventType::PEER_LEFT: Print("left {}\n", TerminalHelpers::DescribePeer(event.peer)); break;
+        case EventType::PEER_CHANGED: Print("changed {}\n", TerminalHelpers::DescribePeer(event.peer)); break;
         case EventType::TALKING_CHANGED:
-            Print("{} {} talking\n", Describe(event.peer), event.peer.talking ? "started" : "stopped");
+            Print("{} {} talking\n", TerminalHelpers::DescribePeer(event.peer), event.peer.talking ? "started" : "stopped");
             break;
         case EventType::LOG: Print("{}\n", event.text); break;
         }
@@ -107,7 +82,7 @@ int main(int argc, const char *argv[]) {
             else if (sscanf(line.c_str(), "c %lld", &channel) == 1) options.channel = channel;
             else if (line == "q") quit = true;
             else if (line == "p") {
-                Print("{}", DescribePeers(*session));
+                Print("{}", TerminalHelpers::DescribePeers(*session));
                 fflush(stdout);
             }
         }
