@@ -12,6 +12,10 @@
     "client": {
       "description": "Libraries only the client uses",
       "dependencies": [ "rtaudio" ]
+    },
+    "tests": {
+      "description": "Libraries only the unit tests use",
+      "dependencies": [ "gtest" ]
     }
   }
 }

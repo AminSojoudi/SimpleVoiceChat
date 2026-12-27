@@ -8,21 +8,21 @@
 #include <map>
 #include <vector>
 
-std::string TerminalHelpers::DescribePeers(const VoiceChatSession &session) {
-    std::string output = std::format("----------[Total Online: {}]----------\n", session.Peers().size());
+std::string TerminalHelpers::DescribePeers(const std::vector<Peer> &peers, const int64_t currentUserChannel) {
+    std::string output = std::format("----------[Total Online: {}]----------\n", peers.size());
     std::map<int64_t, std::vector<const Peer*>> channelsToPeers;
-    for (const Peer& peer : session.Peers()) {
+    for (const Peer& peer : peers) {
         channelsToPeers[peer.channel].push_back(&peer);
     }
-    for (auto& [channel, peers] : channelsToPeers) {
-        std::ranges::sort(peers, {},
+    for (auto& [channel, channelPeers] : channelsToPeers) {
+        std::ranges::sort(channelPeers, {},
                           [](const Peer* p){ return p->name; });
-        if (session.Options().channel == channel) {
+        if (currentUserChannel == channel) {
             output += std::format("\x1b[1m*** channel {} ***\x1b[0m\n", channel);
         } else {
             output += std::format("--- channel {} ---\n", channel);
         }
-        for (const Peer* peer : peers) {
+        for (const Peer* peer : channelPeers) {
             output += std::format("{}{}\n", peer->name, peer->muted ? " 🔇 mute" : peer->talking ? " 🔊" : "");
         }
     }

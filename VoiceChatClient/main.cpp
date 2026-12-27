@@ -82,7 +82,7 @@ int main(int argc, const char *argv[]) {
             else if (sscanf(line.c_str(), "c %lld", &channel) == 1) options.channel = channel;
             else if (line == "q") quit = true;
             else if (line == "p") {
-                Print("{}", TerminalHelpers::DescribePeers(*session));
+                Print("{}", TerminalHelpers::DescribePeers(session->Peers(), session->Options().channel));
                 fflush(stdout);
             }
         }

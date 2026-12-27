@@ -8,4 +8,8 @@ add_library(VoiceChatCore STATIC VoiceChatSession.cpp
 target_include_directories(VoiceChatCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(VoiceChatCore PRIVATE ${GNS_LIB} RtAudio::rtaudio)
 
-add_executable(SampleRingTest SampleRingTest.cpp SampleRing.h)
+if(VOICECHAT_BUILD_TESTS)
+    add_executable(SampleRingTest SampleRingTest.cpp SampleRing.h)
+    target_link_libraries(SampleRingTest PRIVATE GTest::gtest_main)
+    add_test(NAME SampleRingTest COMMAND SampleRingTest)
+endif()

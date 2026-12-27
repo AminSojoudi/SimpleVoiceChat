@@ -1,39 +1,67 @@
-// Keep asserts on in release builds too, since CI builds release.
-#undef NDEBUG
-#include <cassert>
-#include <cstdio>
+#include <cstdint>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 #include "SampleRing.h"
 
-int main() {
+TEST(SampleRingTest, RoundTrip) {
     SampleRing ring;
     ring.Resize(4);
     uint16_t in[6] = {1, 2, 3, 4, 5, 6};
     uint16_t out[6] = {};
 
-    // Round trip.
-    assert(ring.Push(in, 3) == 3);
-    assert(ring.Pop(out, 6) == 3);
-    assert(out[0] == 1 && out[1] == 2 && out[2] == 3);
-    assert(ring.Pop(out, 1) == 0);
+    EXPECT_EQ(ring.Push(in, 3), 3u);
+    EXPECT_EQ(ring.Pop(out, 6), 3u);
+    EXPECT_EQ(out[0], 1);
+    EXPECT_EQ(out[1], 2);
+    EXPECT_EQ(out[2], 3);
+    EXPECT_EQ(ring.Pop(out, 1), 0u);
+}
 
-    // Wrap past the end: head is at 3, so these land at indexes 3, 0, 1.
-    assert(ring.Push(in + 3, 3) == 3);
-    assert(ring.Pop(out, 3) == 3);
-    assert(out[0] == 4 && out[1] == 5 && out[2] == 6);
+TEST(SampleRingTest, WrapsPastTheEnd) {
+    SampleRing ring;
+    ring.Resize(4);
+    uint16_t in[6] = {1, 2, 3, 4, 5, 6};
+    uint16_t out[6] = {};
 
-    // A full ring takes only what fits.
-    assert(ring.Push(in, 6) == 4);
-    assert(ring.Push(in, 1) == 0);
+    // Move head to 3 so the next writes land at indexes 3, 0, 1.
+    ring.Push(in, 3);
+    ring.Pop(out, 3);
 
-    // Clear drops everything.
+    EXPECT_EQ(ring.Push(in + 3, 3), 3u);
+    EXPECT_EQ(ring.Pop(out, 3), 3u);
+    EXPECT_EQ(out[0], 4);
+    EXPECT_EQ(out[1], 5);
+    EXPECT_EQ(out[2], 6);
+}
+
+TEST(SampleRingTest, FullRingDropsTheRest) {
+    SampleRing ring;
+    ring.Resize(4);
+    uint16_t in[6] = {1, 2, 3, 4, 5, 6};
+
+    EXPECT_EQ(ring.Push(in, 6), 4u);
+    EXPECT_EQ(ring.Push(in, 1), 0u);
+}
+
+TEST(SampleRingTest, ClearDropsEverything) {
+    SampleRing ring;
+    ring.Resize(4);
+    uint16_t in[3] = {1, 2, 3};
+    uint16_t out[1] = {};
+
+    ring.Push(in, 3);
     ring.Clear();
-    assert(ring.Pop(out, 1) == 0);
 
-    // Two threads: the consumer must see a counting sequence in order.
-    const uint32_t total = 1000000;
+    EXPECT_EQ(ring.Pop(out, 1), 0u);
+}
+
+TEST(SampleRingTest, ProducerAndConsumerKeepOrder) {
+    SampleRing ring;
     ring.Resize(64);
+    const uint32_t total = 1000000;
+
     std::thread producer([&] {
         uint32_t next = 0;
         while (next < total) {
@@ -43,15 +71,13 @@ int main() {
             next += (uint32_t)ring.Push(chunk, n);
         }
     });
+
     uint32_t expected = 0;
     while (expected < total) {
         uint16_t chunk[16];
         size_t n = ring.Pop(chunk, 16);
         for (size_t i = 0; i < n; ++i, ++expected)
-            assert(chunk[i] == (uint16_t)expected);
+            ASSERT_EQ(chunk[i], (uint16_t)expected);
     }
     producer.join();
-
-    printf("SampleRingTest passed\n");
-    return 0;
 }

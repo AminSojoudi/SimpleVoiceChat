@@ -36,7 +36,7 @@ Server in Docker: `docker build -t voice-chat-server .` then `docker run -p 2702
 
 ## Testing
 
-One automated test: `SampleRingTest` (`VoiceChatCore/SampleRingTest.cpp`, plain asserts). CI (`.github/workflows/`) builds both programs from the root on Windows and Ubuntu, then runs it.
+Unit tests use GoogleTest and are off by default. Turn them on with `-DVOICECHAT_BUILD_TESTS=ON`, which adds the `tests` vcpkg feature, then run `ctest --test-dir build`. Tests live beside their code: `VoiceChatCore/SampleRingTest.cpp` and `VoiceChatClient/Tests/TerminalHelperTests.cpp`. CI (`.github/workflows/`) builds both programs from the root on Windows and Ubuntu with tests on, then runs `ctest`.
 Smoke test by hand: start the server, connect two clients on localhost, watch both logs.
 `-DVOICECHAT_AUDIO_STATS` turns on packet and sample stats in Core's send path; the CLI prints them on exit.
 
