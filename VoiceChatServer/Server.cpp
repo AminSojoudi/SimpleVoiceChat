@@ -2,12 +2,55 @@
 // Created by Amin on 10/15/23.
 //
 #include "Server.h"
+#include "../Common/Print.h"
 
 Server* Server::Instance = nullptr;
 SteamNetworkingMicroseconds Server::g_logTimeZero;
 ISteamNetworkingSockets* Server::steamNetworking;
 HSteamNetPollGroup Server::connectionPollGroup;
-std::map<int64, std::set<HSteamNetConnection>> Server::channelToConnnectionsMap;
+std::map<HSteamNetConnection, ClientInfo> Server::clients;
+uint32 Server::nextClientId = 1;
+
+
+// Encodes a message into buf. Returns the wire size, or 0 on failure.
+template<typename Msg>
+static uint32 EncodeMessage(Msg& msg, uint8_t* buf, uint32 capacity) {
+    WriteStream stream(buf, capacity);
+    if (!msg.Serialize(stream))
+        return 0;
+    stream.Flush();
+    return stream.BytesWritten();
+}
+
+
+void Server::SendMessage(HSteamNetConnection conn, const void* bytes, uint32 size) {
+    SendToConnection(steamNetworking, conn, bytes, size);
+    Instance->sentBytesCount += size;
+}
+
+void Server::BroadcastToConfigured(const void* bytes, uint32 size, HSteamNetConnection skip) {
+    for (auto& [conn, info] : clients) {
+        if (!info.hasConfig || conn == skip)
+            continue;
+        SendMessage(conn, bytes, size);
+    }
+}
+
+void Server::FillClientEntry(ClientEntry& out, const ClientInfo& info) {
+    out.channel = info.channel;
+    out.clientId = info.clientId;
+    out.muted = info.muted ? 1 : 0;
+    snprintf(out.name, sizeof(out.name), "%s", info.name.c_str());
+}
+
+void Server::RejectClient(HSteamNetConnection conn, const std::string& reason) {
+    Print("\r rejecting client: {}\n", reason);
+    // The reason string rides in the close packet; the client prints it.
+    // A locally initiated close never re-enters the disconnect callback,
+    // so we erase the entry here.
+    steamNetworking->CloseConnection(conn, k_ESteamNetConnectionEnd_App_Generic, reason.c_str(), false);
+    clients.erase(conn);
+}
 
 
 bool Server::StartServer(uint16 port, const std::string& bindAddress, ESteamNetworkingSocketsDebugOutputType logLevel, uint32 audioSampleRate) {
@@ -19,17 +62,18 @@ bool Server::StartServer(uint16 port, const std::string& bindAddress, ESteamNetw
 
     steamNetworking = SteamNetworkingSockets();
 
-    connectionPollGroup = steamNetworking->CreatePollGroup();
-
     if (steamNetworking == nullptr){
-        printf("steam networking is null");
+        Print("steam networking is null\n");
+        return false;
     }
+
+    connectionPollGroup = steamNetworking->CreatePollGroup();
 
     SteamNetworkingIPAddr addr;
     if (bindAddress.empty()) {
         addr.Clear();
     } else if (!addr.ParseString(bindAddress.c_str())) {
-        printf("Failed to parse bind address %s\n", bindAddress.c_str());
+        Print("Failed to parse bind address {}\n", bindAddress);
         return false;
     }
     addr.m_port = port;
@@ -39,29 +83,27 @@ bool Server::StartServer(uint16 port, const std::string& bindAddress, ESteamNetw
     socket = steamNetworking->CreateListenSocketIP(addr, 1, &options);
 
     if ( socket == k_HSteamListenSocket_Invalid ) {
-        printf("Failed to listen on port %d", port);
+        Print("Failed to listen on port {}\n", port);
         return false;
     }
-    if ( socket == k_HSteamNetPollGroup_Invalid ) {
-        printf("Failed to listen on port %d", port);
-        return false;
-    }
-    printf( "Server listening on port %d, sample rate %u Hz\n", port, sampleRate );
+    Print( "Server listening on port {}, sample rate {} Hz\n", port, sampleRate );
 
 
     return true;
 }
 
 Server::~Server() {
-    steamNetworking->DestroyPollGroup( connectionPollGroup );
+    // Null when startup failed before GNS was ready.
+    if (steamNetworking)
+        steamNetworking->DestroyPollGroup( connectionPollGroup );
     steamNetworking = nullptr;
-    printf("server cleaned \n");
+    Print("server cleaned \n");
 }
 
 void Server::DebugOutput( ESteamNetworkingSocketsDebugOutputType eType, const char *pszMsg )
 {
     SteamNetworkingMicroseconds time = SteamNetworkingUtils()->GetLocalTimestamp() - g_logTimeZero;
-    printf( "%10.6f %s\n", time*1e-6, pszMsg );
+    Print( "{:10.6f} {}\n", time*1e-6, pszMsg );
     fflush(stdout);
     if ( eType == k_ESteamNetworkingSocketsDebugOutputType_Bug )
     {
@@ -75,7 +117,7 @@ void Server::InitSteamDatagramConnectionSockets(ESteamNetworkingSocketsDebugOutp
 #ifdef STEAMNETWORKINGSOCKETS_OPENSOURCE
     SteamDatagramErrMsg errMsg;
     if ( !GameNetworkingSockets_Init( nullptr, errMsg ) )
-        printf( "GameNetworkingSockets_Init failed.  %s", errMsg );
+        Print( "GameNetworkingSockets_Init failed.  {}", errMsg );
 #else
     SteamDatagram_SetAppID( 570 ); // Just set something, doesn't matter what
 		SteamDatagram_SetUniverse( false, k_EUniverseDev );
@@ -99,8 +141,6 @@ void Server::InitSteamDatagramConnectionSockets(ESteamNetworkingSocketsDebugOutp
 }
 
 void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *pInfo) {
-    char temp[1024];
-
     // What's the state of the connection?
     switch ( pInfo->m_info.m_eState )
     {
@@ -125,20 +165,18 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
                 if ( pInfo->m_info.m_eState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally )
                 {
                     pszDebugLogAction = "problem detected locally";
-                    sprintf( temp, "Alas, hath fallen into shadow.");
                 }
                 else
                 {
                     // Note that here we could check the reason code to see if
                     // it was a "usual" connection or an "unusual" one.
                     pszDebugLogAction = "closed by peer";
-                    //sprintf( temp, "%s hath departed", itClient->second.m_sNick.c_str() );
                 }
 
                 // Spew something to our own log.  Note that because we put their nick
                 // as the connection description, it will show up, along with their
                 // transport-specific data (e.g. their IP address)
-                printf( "Connection %s %s, reason %d: %s\n",
+                Print( "Connection {} {}, reason {}: {}\n",
                         pInfo->m_info.m_szConnectionDescription,
                         pszDebugLogAction,
                         pInfo->m_info.m_eEndReason,
@@ -150,6 +188,26 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             {
                 assert( pInfo->m_eOldState == k_ESteamNetworkingConnectionState_Connecting );
             }
+
+            // Tell the others before we forget the client. Only clients that
+            // reached configured state ever appeared in anyone's client list.
+            auto leaver = clients.find( pInfo->m_hConn );
+            if ( leaver != clients.end() && leaver->second.hasConfig )
+            {
+                ClientLeft left;
+                left.clientId = leaver->second.clientId;
+                uint8_t buf[ClientLeft::MaxWireSize];
+                uint32 size = EncodeMessage(left, buf, sizeof(buf));
+                if ( size > 0 )
+                {
+                    Print( "\r client left: id {} ({})\n", left.clientId, leaver->second.name );
+                    BroadcastToConfigured( buf, size, pInfo->m_hConn );
+                }
+            }
+
+            // Forget the client. The entry exists from accept time even if the
+            // client never reached the connected state.
+            clients.erase( pInfo->m_hConn );
 
             // Clean up the connection.  This is important!
             // The connection is "closed" in the network sense, but
@@ -166,7 +224,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             // This must be a new connection
 
 
-            printf( "Connection request from %s", pInfo->m_info.m_szConnectionDescription );
+            Print( "Connection request from {}", pInfo->m_info.m_szConnectionDescription );
 
             // A client is attempting to connect
             // Try to accept the connection.
@@ -176,7 +234,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
                 // disconnected, the connection may already be half closed.  Just
                 // destroy whatever we have on our side.
                 steamNetworking->CloseConnection( pInfo->m_hConn, 0, nullptr, false );
-                printf( "Can't accept connection.  (It was already closed?)" );
+                Print( "Can't accept connection.  (It was already closed?)" );
                 break;
             }
 
@@ -184,26 +242,24 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             if ( !steamNetworking->SetConnectionPollGroup( pInfo->m_hConn, connectionPollGroup ) )
             {
                 steamNetworking->CloseConnection( pInfo->m_hConn, 0, nullptr, false );
-                printf( "Failed to set poll group?" );
+                Print( "Failed to set poll group?" );
                 break;
             }
 
-            // Generate a random nick.  A random temporary nick
-            // is really dumb and not how you would write a real chat server.
-            // You would want them to have some sort of signon message,
-            // and you would keep their client in a state of limbo (connected,
-            // but not logged on) until them.  I'm trying to keep this example
-            // code really simple.
-            char nick[ 64 ];
-            sprintf( nick, "BraveWarrior%d", 10000 + ( rand() % 100000 ) );
+            if ( !ConfigureLanes( steamNetworking, pInfo->m_hConn ) )
+            {
+                steamNetworking->CloseConnection( pInfo->m_hConn, 0, nullptr, false );
+                Print( "Failed to configure lanes\n" );
+                break;
+            }
 
-            // Send them a welcome message
-            sprintf( temp, "Welcome, stranger.  Thou art known to us for now as '%s'; upon thine command '/nick' we shall know thee otherwise.", nick );
-
-
-
-            // Let everybody else know who they are for now
-            sprintf( temp, "Hark!  A stranger hath joined this merry host.  For now we shall call them '%s'", nick );
+            // Track the client from now on. Config fields keep their defaults
+            // until the client sends SET_CLIENT_CONFIG.
+            char endpoint[ SteamNetworkingIPAddr::k_cchMaxString ];
+            pInfo->m_info.m_addrRemote.ToString( endpoint, sizeof(endpoint), true );
+            clients[pInfo->m_hConn].endpoint = endpoint;
+            clients[pInfo->m_hConn].clientId = nextClientId++;
+            Print( "\r assigned client id {} to {}\n", clients[pInfo->m_hConn].clientId, endpoint );
 
             break;
         }
@@ -212,7 +268,7 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
             // We will get a callback immediately after accepting the connection.
             // Since we are the server, we can ignore this, it's not news to us.
 
-            printf( "Client connected, %s", pInfo->m_info.m_szConnectionDescription );
+            Print( "Client connected, {}", pInfo->m_info.m_szConnectionDescription );
 
             break;
 
@@ -223,10 +279,6 @@ void Server::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCa
 }
 
 void Server::PollIncomingMessages() {
-    char temp[ 1024 ];
-    SetChannel* setChannel;
-    int64 channel;
-    ResetCounters();
     while ( 1)
     {
         ISteamNetworkingMessage *pIncomingMsg = nullptr;
@@ -234,64 +286,174 @@ void Server::PollIncomingMessages() {
         if ( numMsgs == 0 )
             break;
         if ( numMsgs < 0 )
-            printf( "Error checking for messages" );
+            Print( "Error checking for messages" );
         assert( numMsgs == 1 && pIncomingMsg );
 
-        if (pIncomingMsg->m_pData == NULL){
-            printf("received null data!\n");
-            break;
+        if (pIncomingMsg->m_pData == NULL || pIncomingMsg->GetSize() == 0){
+            Print("received empty message!\n");
+            pIncomingMsg->Release();
+            continue;
         }
 
         uint8_t messageType = ((uint8_t*)pIncomingMsg->m_pData)[0];
         receivedBytesCount += pIncomingMsg->GetSize();
 
-        //printf("message type is %d \n", messageType);
-
-
         switch (messageType)
         {
-            case SET_CHANNEL:
-                setChannel = (SetChannel*) pIncomingMsg->m_pData;
-                steamNetworking->SetConnectionUserData(pIncomingMsg->m_conn, setChannel->channel);
-                if (channelToConnnectionsMap.find(setChannel->channel) == channelToConnnectionsMap.end()) {
-                    channelToConnnectionsMap[setChannel->channel] = { pIncomingMsg->m_conn };
+            case SET_CLIENT_CONFIG:
+            {
+                auto it = clients.find(pIncomingMsg->m_conn);
+                if (it == clients.end()) {
+                    break;
                 }
-                else {
-                    channelToConnnectionsMap[setChannel->channel].insert(pIncomingMsg->m_conn);
+
+                SetClientConfig config;
+                ReadStream stream(pIncomingMsg->m_pData, pIncomingMsg->GetSize());
+                if (!config.Serialize(stream)) {
+                    RejectClient(pIncomingMsg->m_conn, "malformed SetClientConfig");
+                    break;
                 }
-                printf("\r set channel received %d", setChannel->channel);
-                break;
-            case AUDIO:
-                //printf("size of received data: %u \n", pIncomingMsg->GetSize());
-                channel = pIncomingMsg->GetConnectionUserData();
-                //printf("total connections %d \n", channelToConnnectionsMap[channel].size());
-                if (channelToConnnectionsMap.find(channel) != channelToConnnectionsMap.end()) {
-                    for (auto it = channelToConnnectionsMap[channel].begin(); it != channelToConnnectionsMap[channel].end(); ++it) {
-                        if (*it == pIncomingMsg->m_conn)
-                        {
+                if (config.protocolVersion != PROTOCOL_VERSION) {
+                    RejectClient(pIncomingMsg->m_conn, std::format("server protocol {}, client protocol {}",
+                        PROTOCOL_VERSION, config.protocolVersion));
+                    break;
+                }
+
+                bool firstConfig = !it->second.hasConfig;
+                it->second.channel = config.channel;
+                it->second.loopback = config.loopback != 0;
+                it->second.muted = config.muted != 0;
+                if (config.name[0] == '\0') {
+                    it->second.name = std::format("client-{}", it->second.clientId);
+                } else {
+                    it->second.name = config.name;
+                }
+                it->second.hasConfig = true;
+                Print("\r client config received from {}: id {}, name {}, channel {}, loopback {}, muted {}\n",
+                    it->second.endpoint, it->second.clientId, it->second.name,
+                    config.channel, config.loopback, config.muted);
+
+                if (firstConfig) {
+                    // Send the full client list to the new client.
+                    static ClientList list; // static: too big for the stack next to its buffer
+                    list.clientCount = 0;
+                    for (auto& [conn, info] : clients) {
+                        if (!info.hasConfig)
                             continue;
+                        if (list.clientCount >= ClientList::MaxClients) {
+                            Print("\r warning: more than {} configured clients, client list truncated\n",
+                                ClientList::MaxClients);
+                            break;
                         }
-                        steamNetworking->SendMessageToConnection(*it, pIncomingMsg->m_pData, pIncomingMsg->GetSize(),
-                            k_nSteamNetworkingSend_ReliableNoNagle,
-                            nullptr);
-                        sentBytesCount += pIncomingMsg->GetSize();
+                        FillClientEntry(list.entries[list.clientCount++], info);
                     }
+                    uint8_t listBuf[ClientList::MaxWireSize];
+                    uint32 listSize = EncodeMessage(list, listBuf, sizeof(listBuf));
+                    if (listSize > 0)
+                        SendMessage(pIncomingMsg->m_conn, listBuf, listSize);
+
+                    // Tell everyone else about the newcomer.
+                    ClientJoined joined;
+                    FillClientEntry(joined.entry, it->second);
+                    uint8_t buf[ClientJoined::MaxWireSize];
+                    uint32 size = EncodeMessage(joined, buf, sizeof(buf));
+                    if (size > 0)
+                        BroadcastToConfigured(buf, size, pIncomingMsg->m_conn);
+                } else {
+                    // Config update: broadcast to everyone including the sender.
+                    ClientConfigChanged changed;
+                    FillClientEntry(changed.entry, it->second);
+                    uint8_t buf[ClientConfigChanged::MaxWireSize];
+                    uint32 size = EncodeMessage(changed, buf, sizeof(buf));
+                    if (size > 0)
+                        BroadcastToConfigured(buf, size, k_HSteamNetConnection_Invalid);
                 }
-                //printf("\r Data received on server, data size = %u bytes", pIncomingMsg->GetSize());
                 break;
+            }
+            case AUDIO:
+            {
+                auto sender = clients.find(pIncomingMsg->m_conn);
+                if (sender == clients.end() || !sender->second.hasConfig) {
+                    break;
+                }
+
+                // Validate without a full decode; this is the hot path.
+                // Wire layout: type u8, senderId u32 at bytes 1-4, sequence u32 at bytes 5-8,
+                // count u32 at bytes 9-12, samples. The sequence passes through untouched.
+                const uint32 size = pIncomingMsg->GetSize();
+                uint8_t* bytes = (uint8_t*)pIncomingMsg->m_pData;
+                if (size < 13) {
+                    Print("\r dropped audio message that is too short: {} bytes\n", size);
+                    break;
+                }
+                uint32 count;
+                memcpy(&count, bytes + 9, 4);
+                if (count > AudioData::Capacity || 13 + 2 * count != size) {
+                    Print("\r dropped audio message claiming {} samples in {} bytes\n", count, size);
+                    break;
+                }
+
+                // Stamp the sender id at its fixed wire offset. Clients cannot
+                // spoof it: whatever they sent gets overwritten here. The same
+                // buffer then goes to every recipient.
+                uint32 senderId = sender->second.clientId;
+                memcpy(bytes + 1, &senderId, 4);
+
+                for (auto& [conn, info] : clients) {
+                    if (!info.hasConfig || info.channel != sender->second.channel) {
+                        continue;
+                    }
+                    // The sender only hears themselves if they asked for loopback.
+                    if (conn == pIncomingMsg->m_conn && !sender->second.loopback) {
+                        continue;
+                    }
+                    SendMessage(conn, bytes, size);
+                }
+                break;
+            }
             case GET_SERVER_INFO:
             {
+                ServerInfoRequest request;
+                ReadStream stream(pIncomingMsg->m_pData, pIncomingMsg->GetSize());
+                if (!request.Serialize(stream)) {
+                    RejectClient(pIncomingMsg->m_conn, "malformed ServerInfoRequest - client too old?");
+                    break;
+                }
+                if (request.protocolVersion != PROTOCOL_VERSION) {
+                    RejectClient(pIncomingMsg->m_conn, std::format("server protocol {}, client protocol {}",
+                        PROTOCOL_VERSION, request.protocolVersion));
+                    break;
+                }
+
+                auto client = clients.find(pIncomingMsg->m_conn);
+                if (client == clients.end()) {
+                    break;
+                }
+
                 ServerInfo serverInfo;
                 serverInfo.sampleRate = sampleRate;
-                steamNetworking->SendMessageToConnection(pIncomingMsg->m_conn, &serverInfo, sizeof(serverInfo),
-                    k_nSteamNetworkingSend_ReliableNoNagle,
-                    nullptr);
-                sentBytesCount += sizeof(serverInfo);
-                printf("\r server info requested, sent sample rate %u", sampleRate);
+                serverInfo.clientId = client->second.clientId;
+                uint8_t buf[ServerInfo::MaxWireSize];
+                uint32 size = EncodeMessage(serverInfo, buf, sizeof(buf));
+                if (size > 0) {
+                    SendMessage(pIncomingMsg->m_conn, buf, size);
+                    Print("\r server info requested, sent sample rate {}", sampleRate);
+                }
                 break;
             }
             default:
+            {
+                auto it = clients.find(pIncomingMsg->m_conn);
+                if (it == clients.end() || !it->second.hasConfig) {
+                    // Likely a pre-phase-1 client. Give it a clear reason
+                    // instead of a 30 second hang.
+                    RejectClient(pIncomingMsg->m_conn, std::format("unrecognized message type {}; server protocol {}",
+                        messageType, PROTOCOL_VERSION));
+                } else {
+                    Print("\r ignoring unrecognized message type {} from a configured client\n", messageType);
+                }
                 break;
+            }
         }
 
         // We don't need this anymore.
@@ -303,21 +465,4 @@ void Server::PollIncomingMessages() {
 
 void Server::PollConnectionStateChanges() {
     steamNetworking->RunCallbacks();
-}
-
-uint16 Server::GetSentBytes()
-{
-    return sentBytesCount * 8 / 1024;
-}
-
-uint16 Server::GetRecievedBytes()
-{
-    return receivedBytesCount * 8 / 1024;
-}
-
-bool Server::ResetCounters()
-{
-    sentBytesCount = 0;
-    receivedBytesCount = 0;
-    return true;
 }
