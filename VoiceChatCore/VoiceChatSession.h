@@ -116,7 +116,7 @@ private:
     void HandleMessage(const uint8_t* bytes, uint32_t size);
     void HandleServerInfo(const ServerInfo& info);
     void HandleAudio(const AudioData& packet);
-    Peer ToPeer(const ClientEntry& entry) const;
+    Peer CreatePeer(const ClientEntry& entry) const;
     void SendConfig();
     bool StartAudio(unsigned int sampleRate);
     void FreeSlot(uint32_t senderId);

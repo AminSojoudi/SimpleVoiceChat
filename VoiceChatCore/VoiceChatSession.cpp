@@ -61,7 +61,7 @@ static bool Decode(T& message, const uint8_t* bytes, uint32_t size) {
 
 // Takes talking from what this session already knows. My mic can start
 // talking before the peer list arrives.
-Peer VoiceChatSession::ToPeer(const ClientEntry& entry) const {
+Peer VoiceChatSession::CreatePeer(const ClientEntry& entry) const {
     Peer peer;
     peer.id = entry.clientId;
     peer.name = entry.name;
@@ -309,19 +309,19 @@ void VoiceChatSession::HandleMessage(const uint8_t* bytes, uint32_t size) {
         case CLIENT_LIST:
             if ((ok = Decode(list, bytes, size))) {
                 peers.clear();
-                for (uint32_t i = 0; i < list.clientCount; ++i) peers.push_back(ToPeer(list.entries[i]));
+                for (uint32_t i = 0; i < list.clientCount; ++i) peers.push_back(CreatePeer(list.entries[i]));
                 Fire(Event{EventType::PEER_LIST});
             }
             break;
         case CLIENT_JOINED:
             if ((ok = Decode(joined, bytes, size))) {
-                peers.push_back(ToPeer(joined.entry));
+                peers.push_back(CreatePeer(joined.entry));
                 Fire(Event{EventType::PEER_JOINED, peers.back()});
             }
             break;
         case CLIENT_CONFIG_CHANGED:
             if ((ok = Decode(changed, bytes, size))) {
-                Peer peer = ToPeer(changed.entry);
+                Peer peer = CreatePeer(changed.entry);
                 for (Peer& p : peers)
                     if (p.id == peer.id) p = peer;
                 Fire(Event{EventType::PEER_CHANGED, peer});
